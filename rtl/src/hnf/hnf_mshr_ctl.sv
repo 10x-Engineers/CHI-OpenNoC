@@ -3179,10 +3179,12 @@ module hnf_mshr_ctl `HNF_PARAM
                    (mshr_err_s1_q[entry] & ~mshr_errrd_s1_q[entry] & ~mshr_errwrdat_s1_q[entry] & mshr_can_alloc_entry_s1_q[entry]) ||
                    (mshr_errwrdat_s1_q[entry] & mshr_dat_entry_vec_s1_q[entry] & mshr_dat_new_get_s1_q[entry]);
             assign mshr_comp_rdy_clr_s2[entry]       = (mshr_txrsp_entry_vec_sx1[entry] & txrsp_mshr_won_sx1);
-            // A Write Zero's grant comes from hnf_mshr_bypass but its Comp does not,
-            // so -- like a DWT write -- the entry owes one the bypass never sent.
+            // A Write Zero's or a forwarded AtomicStore's grant comes from hnf_mshr_bypass
+            // but its Comp does not (Sec 2.3.3 Figure 2-9: DBIDResp, then a Comp armed by
+            // the Subordinate's), so -- like a DWT write -- the entry owes one the bypass
+            // never sent, and must not retire before it goes.
             assign mshr_comp_busy_set_s2[entry]      = (mshr_alloc_comp_s1[entry] & txrsp_mshr_bypass_lost_s1) ||
-                   (mshr_can_alloc_entry_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & (mshr_cu_s1_q[entry] | mshr_cs_comp_s1[entry] | mshr_ci_comp_s1[entry] | mshr_mu_s1_q[entry] | mshr_evi_s1_q[entry] | mshr_wu_s1_q[entry] | mshr_wrzero_s1_q[entry])) ||
+                   (mshr_can_alloc_entry_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & (mshr_cu_s1_q[entry] | mshr_cs_comp_s1[entry] | mshr_ci_comp_s1[entry] | mshr_mu_s1_q[entry] | mshr_evi_s1_q[entry] | mshr_wu_s1_q[entry] | mshr_wrzero_s1_q[entry] | mshr_atm_fwd_s1_q[entry])) ||
                    (mshr_alloc_dwt_s1[entry]) ||
                    (mshr_err_s1_q[entry] & ~mshr_errrd_s1_q[entry] & mshr_can_alloc_entry_s1_q[entry]);
             assign mshr_comp_busy_clr_s2[entry]      = (mshr_txrsp_entry_vec_sx1[entry] & txrsp_mshr_won_sx1 & mshr_comp_rdy_s2_q[entry]);
