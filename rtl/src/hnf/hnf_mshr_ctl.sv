@@ -849,6 +849,7 @@ module hnf_mshr_ctl `HNF_PARAM
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_mem_rd_busy_clr_sx;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_mem_wr_busy_set_sx;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_mem_cmo_busy_set_sx;
+    wire [`MSHR_ENTRIES_NUM-1:0]   mshr_cmo_leg_comp_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_mem_cmo_busy_clr_sx;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_mem_cmo_rdy_set_sx;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_mem_cmo_rdy_clr_sx;
@@ -3080,7 +3081,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_cw_merge_sent_sx[entry]      = txreq_mshr_won_sx1 & mshr_txreq_entry_vec_sx1[entry] & mshr_txreq_cw_sx1;
             assign mshr_mem_cmo_busy_set_sx[entry]   = (mshr_mem_cmo_rdy_clr_sx[entry] & mshr_mem_cmo_rdy_sx_q[entry]) |
                                                        mshr_cw_merge_sent_sx[entry];
-            assign mshr_mem_cmo_busy_clr_sx[entry]   = (mshr_comp_entry_vec_s1_q[entry] & mshr_mem_cmo_sent_sx_q[entry] & ~mshr_cw_merge_s1_q[entry]) |
+            assign mshr_mem_cmo_busy_clr_sx[entry]   = mshr_cmo_leg_comp_s1[entry] |
                                                        (mshr_compcmo_entry_vec_s1_q[entry] & mshr_cw_merge_s1_q[entry]);
             // SS2.11 (p.2-145, MUST): a retried request is sent again on its P-Credit, the
             // CMO leg like the read and write ones below.
@@ -3167,13 +3168,16 @@ module hnf_mshr_ctl `HNF_PARAM
                    (txreq_mshr_won_sx1 & mshr_txreq_entry_vec_sx1[entry] & mshr_txreq_is_rd_sx1 & mshr_sep_rd_sx[entry] &
                     ~mshr_rdnosnp_s1_q[entry] & ~mshr_retry_s1_q[entry]);
             assign mshr_rd_receipt_rdy_clr_s2[entry] = (mshr_txrsp_entry_vec_sx1[entry] & txrsp_mshr_won_sx1);
-            assign mshr_comp_rdy_set_s2[entry]       = (mshr_wu_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx8_q[entry]) & mshr_get_comp_s1_q[entry] & mshr_dwt_s2_q[entry] & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry] | mshr_comp_entry_vec_s1_q[entry] | mshr_wuf_neednosnp_vec_sx8_q[entry])) ||
+            // A Comp that lands once a separate CMO leg has gone is that leg's (it is sent only after
+            // the write's Comp, Sec 4.2.4), not the write's: it must not arm the Requester's Comp again.
+            assign mshr_cmo_leg_comp_s1[entry]       = mshr_comp_entry_vec_s1_q[entry] & mshr_mem_cmo_sent_sx_q[entry] & ~mshr_cw_merge_s1_q[entry];
+            assign mshr_comp_rdy_set_s2[entry]       = (mshr_wu_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx8_q[entry]) & mshr_get_comp_s1_q[entry] & mshr_dwt_s2_q[entry] & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry] | (mshr_comp_entry_vec_s1_q[entry] & ~mshr_cmo_leg_comp_s1[entry]) | mshr_wuf_neednosnp_vec_sx8_q[entry])) ||
                    (mshr_wu_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & ~mshr_dwt_s2_q[entry] & (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx7[entry]) & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry] | (mshr_l3_entry_vec_sx7[entry] & ~mshr_stash_pull_issued_sx_q[entry] & ~l3_sfhit_sx7_q & l3_rd_busy_s2_q[entry]))) ||
                    ((mshr_wb_s1_q[entry] | mshr_wc_s1_q[entry] | mshr_we_s1_q[entry] | (mshr_wrnosnp_s1_q[entry] & ~mshr_wrzero_s1_q[entry] & ~mshr_atm_fwd_s1_q[entry])) & mshr_alloc_comp_s1[entry] & txrsp_mshr_bypass_lost_s1 & (~mshr_dwt_s2_q[entry])) ||
                    // A Write Zero owes its Comp on the Subordinate's, not at allocation:
                    // it sources its own line, so the arm above -- which releases the
                    // Comp with the grant -- would answer twice.
-                   ((mshr_wrnosnp_s1_q[entry]) & (mshr_get_comp_s1_q[entry]) & mshr_comp_entry_vec_s1_q[entry] & (mshr_dwt_s2_q[entry] | mshr_wrzero_s1_q[entry] | mshr_atm_fwd_s1_q[entry])) ||
+                   ((mshr_wrnosnp_s1_q[entry]) & (mshr_get_comp_s1_q[entry]) & mshr_comp_entry_vec_s1_q[entry] & ~mshr_cmo_leg_comp_s1[entry] & (mshr_dwt_s2_q[entry] | mshr_wrzero_s1_q[entry] | mshr_atm_fwd_s1_q[entry])) ||
                    ((mshr_cu_s1_q[entry] | mshr_cs_comp_s1[entry] | mshr_ci_comp_s1[entry] | mshr_mu_s1_q[entry] | mshr_evi_s1_q[entry]) & (mshr_neednosnp_sx7[entry] | mshr_snp_getall_s1[entry]) & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry] | (mshr_l3_entry_vec_sx7[entry] & ~mshr_stash_pull_issued_sx_q[entry]))) ||
                    (mshr_cu_s1_q[entry] & excl_fail_s1 & mshr_can_alloc_entry_s1_q[entry]) ||
                    (mshr_err_s1_q[entry] & ~mshr_errrd_s1_q[entry] & ~mshr_errwrdat_s1_q[entry] & mshr_can_alloc_entry_s1_q[entry]) ||
