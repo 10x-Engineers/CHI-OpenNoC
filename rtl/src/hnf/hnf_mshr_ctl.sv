@@ -3016,11 +3016,12 @@ module hnf_mshr_ctl `HNF_PARAM
                    ~mshr_mem_rd_busy_sx_q[entry] & ~mshr_mem_wr_busy_sx_q[entry] &
                    ~mshr_sn_data_busy_sx_q[entry] &
                    ~mshr_pipeline_busy_sx[entry] & ~l3_rd_rdy_s2_q[entry] & ~l3_fill_rdy_s2_q[entry];
-            assign l3_rd_rdy_clr_s2[entry]           = (~l3_mshr_wr_op_sx7_q & mshr_l3_entry_vec_sx1[entry]);
+            // Each pass clears the ready flag of its own kind, as presented at SX1.
+            assign l3_rd_rdy_clr_s2[entry]           = (~l3_mshr_wr_op_sx7_q & mshr_l3_entry_vec_sx1[entry] & ~mshr_l3_fill_sx1_q);
             assign l3_fill_rdy_set_s2[entry]         = (l3_fill_data_busy_sx_q[entry] & (mshr_all_dat_alloc_s1[entry] | mshr_new_dat_l3fill_s1[entry]) & ~mshr_dat_stop_cb_s1_q[entry]) ||
                    (l3_fill_data_busy_sx_q[entry] & mshr_old_dat_fill_go_s1[entry] & ~mshr_rd_fill_drop_s1[entry]) ||
                    (mshr_l3_replay_sx7[entry] & ~l3_rd_busy_s2_q[entry]);
-            assign l3_fill_rdy_clr_s2[entry]         = (~l3_mshr_wr_op_sx7_q & ~l3_rd_rdy_s2_q[entry] & mshr_l3_entry_vec_sx1[entry]);
+            assign l3_fill_rdy_clr_s2[entry]         = (~l3_mshr_wr_op_sx7_q & mshr_l3_entry_vec_sx1[entry] & mshr_l3_fill_sx1_q);
             assign l3_fill_data_busy_set_sx[entry]   = (mshr_alloc_l3fill_s1[entry]) ||
                    (mshr_l3_rd_l3fill_sx7[entry]);
             assign l3_fill_data_busy_clr_sx[entry]   = (mshr_all_dat_alloc_s1[entry]) ||
@@ -3688,7 +3689,9 @@ module hnf_mshr_ctl `HNF_PARAM
             // write it owes at once -- a merge read and a Dirty write-back -- go one at a time.
             assign mshr_txreq_rdy_sx[entry]     = (mshr_mem_rd_rdy_sx_q[entry] & ~mshr_dn_wr_sent_sx[entry]) |
                                                   (mshr_mem_wr_rdy_sx_q[entry] & ~mshr_dn_rd_sent_sx[entry]) | mshr_mem_cmo_rdy_sx_q[entry];
-            assign mshr_pipeline_rdy_sx[entry]  = l3_rd_rdy_s2_q[entry] | l3_fill_rdy_s2_q[entry];
+            // A fill waits for the entry's lookup: a pass in flight behind a lookup that
+            // replays reaches SX7 while read-busy is set and is taken for the lookup.
+            assign mshr_pipeline_rdy_sx[entry]  = l3_rd_rdy_s2_q[entry] | (l3_fill_rdy_s2_q[entry] & ~l3_rd_busy_s2_q[entry]);
             assign mshr_txrsp_rdy_sx[entry]     = mshr_comp_rdy_s2_q[entry] | mshr_dbid_rdy_s2_q[entry] | mshr_rd_receipt_rdy_s2_q[entry] | mshr_cw_rdy_sx_q[entry] | mshr_tagmatch_rdy_sx_q[entry] |
                                                   mshr_sd_comp_rdy_sx_q[entry] | mshr_ps_half_rdy_sx_q[entry];
             assign mshr_txrsp_won_entry_sx[entry] = mshr_txrsp_entry_vec_sx1[entry] & txrsp_mshr_won_sx1;
