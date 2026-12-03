@@ -629,7 +629,13 @@ module snf_mshr `SNF_PARAM
                     // Keyed to the TagMatch actually going out, not to any send by
                     // this entry: its verdict can still be in flight when the write's
                     // own grant is sent, and a bare `else` retires the debt there.
-                    else if (txrsp_opcode_sx == chie_pkg::RSP_TAGMATCH)
+                    // Outside the chain above: the branches there clear the debt that
+                    // this send arms next, and a Comp banked while the TagMatch was
+                    // armed is armed by the TagMatch's own send. Inside the chain the
+                    // TagMatch debt then outlived its TagMatch, the Comp's send armed it
+                    // again, and a second TagMatch went out (Sec 12.11.1, p.12-386: one
+                    // TagMatch per transaction).
+                    if (txrsp_opcode_sx == chie_pkg::RSP_TAGMATCH)
                         txrsp_tagmatch_owed_q[entry] <= 1'b0;
                 end
                 else if(txrsp_comp_rdy_sx[entry] && txrsp_rdy_sx_q[entry])
