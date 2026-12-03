@@ -76,6 +76,7 @@ module snf_qos `SNF_PARAM
     wire                             mshr_dyn_avail_s0;
     wire                             mshr_static_avail_s0;
     wire                             use_static_pool_s0;
+    wire                             req_prefetch_s0;
     wire [`SNF_MSHR_ENTRIES_NUM-1:0] mshr_dyn_entry_idx_avail_s0;
     wire [`SNF_MSHR_ENTRIES_NUM-1:0] mshr_static_entry_idx_avail_s0;
     wire [`SNF_MSHR_ENTRIES_NUM-1:0] mshr_alloc_entry_s0;
@@ -239,8 +240,15 @@ module snf_qos `SNF_PARAM
     // asserted the first time a transaction is sent", so an AllowRetry=0 request is
     // either a retried one -- which holds a reserved static entry -- or a PrefetchTgt,
     // which holds none and must fall back to a free dynamic entry.
-    assign use_static_pool_s0    = req_static_s0 & mshr_static_avail_s0;
-    assign req_static_alloc_s0   = req_static_s0 & (mshr_static_avail_s0 | mshr_dyn_avail_s0);
+    // A static entry is a reservation made for a granted P-Credit (Sec 2.11, p.2-145:
+    // the reissue "is guaranteed to be accepted"), so a PrefetchTgt never takes one:
+    // it would leave the reissue with no entry, and an AllowRetry=0 request that
+    // cannot allocate is not retried -- it would be lost. With no free dynamic entry
+    // the PrefetchTgt is dropped, which Sec 2.3.6 (p.2-74) permits.
+    assign req_prefetch_s0       = rxreq_valid_s0 & (rxreqflit_s0.opcode == chie_pkg::REQ_PREFETCHTGT);
+    assign use_static_pool_s0    = req_static_s0 & ~req_prefetch_s0 & mshr_static_avail_s0;
+    assign req_static_alloc_s0   = req_static_s0 & (req_prefetch_s0 ? mshr_dyn_avail_s0
+                                                                    : (mshr_static_avail_s0 | mshr_dyn_avail_s0));
 
     //qos allocate enable
     assign rxreq_alloc_en_s0         = req_dyn_alloc_s0 | req_static_alloc_s0;
