@@ -3011,7 +3011,9 @@ module hnf_mshr_ctl `HNF_PARAM
             // entry is one downstream TxnID -- so the pass that fetches the line for
             // the Data Pull waits until the Stash request's own downstream transaction
             // has completed, rather than racing it under the same identifier.
-            assign mshr_stash_pull_go_sx[entry]      = mshr_stash_pull_s1_q[entry] &
+            // SS4.11.2 (p.4-243): while a Snoop response is pending only RetryAck/ReadReceipt may go to the
+            // line, and the Data Pull is completed as a ReadUnique (Table 7-2): it waits for the whole round.
+            assign mshr_stash_pull_go_sx[entry]      = mshr_stash_pull_s1_q[entry] & ~mshr_snp_pending_sx[entry] &
                    ~mshr_stash_pull_issued_sx_q[entry] &
                    ~mshr_mem_rd_busy_sx_q[entry] & ~mshr_mem_wr_busy_sx_q[entry] &
                    ~mshr_sn_data_busy_sx_q[entry] &
@@ -3172,7 +3174,9 @@ module hnf_mshr_ctl `HNF_PARAM
             // A Comp that lands once a separate CMO leg has gone is that leg's (it is sent only after
             // the write's Comp, Sec 4.2.4), not the write's: it must not arm the Requester's Comp again.
             assign mshr_cmo_leg_comp_s1[entry]       = mshr_comp_entry_vec_s1_q[entry] & mshr_mem_cmo_sent_sx_q[entry] & ~mshr_cw_merge_s1_q[entry];
-            assign mshr_comp_rdy_set_s2[entry]       = (mshr_wu_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx8_q[entry]) & mshr_get_comp_s1_q[entry] & mshr_dwt_s2_q[entry] & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry] | (mshr_comp_entry_vec_s1_q[entry] & ~mshr_cmo_leg_comp_s1[entry]) | mshr_wuf_neednosnp_vec_sx8_q[entry])) ||
+            // SS7.2 (p.7-296): a DWT write's Comp needs its snoop round and the Subordinate's Comp, in either order. An issued Data Pull
+            // implies a completed round (its go waits for it); its own pass must not arm the Comp a second time.
+            assign mshr_comp_rdy_set_s2[entry]       = (mshr_wu_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx8_q[entry] | mshr_stash_pull_issued_sx_q[entry]) & mshr_get_comp_s1_q[entry] & mshr_dwt_s2_q[entry] & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry] | (mshr_comp_entry_vec_s1_q[entry] & ~mshr_cmo_leg_comp_s1[entry]) | (mshr_wuf_neednosnp_vec_sx8_q[entry] & ~mshr_stash_pull_issued_sx_q[entry]))) ||
                    (mshr_wu_s1_q[entry] & ~mshr_atomicrd_s1_q[entry] & ~mshr_dwt_s2_q[entry] & (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx7[entry]) & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry] | (mshr_l3_entry_vec_sx7[entry] & ~mshr_stash_pull_issued_sx_q[entry] & ~l3_sfhit_sx7_q & l3_rd_busy_s2_q[entry]))) ||
                    ((mshr_wb_s1_q[entry] | mshr_wc_s1_q[entry] | mshr_we_s1_q[entry] | (mshr_wrnosnp_s1_q[entry] & ~mshr_wrzero_s1_q[entry] & ~mshr_atm_fwd_s1_q[entry])) & mshr_alloc_comp_s1[entry] & txrsp_mshr_bypass_lost_s1 & (~mshr_dwt_s2_q[entry])) ||
                    // A Write Zero owes its Comp on the Subordinate's, not at allocation:
