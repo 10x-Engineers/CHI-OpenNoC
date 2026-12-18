@@ -493,6 +493,7 @@ module hnf_mshr_ctl `HNF_PARAM
     logic [`MSHR_ENTRIES_NUM-1:0]        mshr_cb_wr_mem_s1_q;
     logic [`MSHR_ENTRIES_NUM-1:0]        mshr_rn_dat_get_d_s1_q;
     logic [`MSHR_ENTRIES_NUM-1:0]        mshr_get_compack_s1_q;
+    logic [`MSHR_ENTRIES_NUM-1:0]        mshr_get_compack2_s1_q;
     logic [`MSHR_ENTRIES_NUM-1:0]        mshr_get_dbid_s1_q;
     logic [`MSHR_ENTRIES_NUM-1:0]        mshr_dbid_entry_vec_s1_q;
     logic [`MSHR_ENTRIES_NUM-1:0]        mshr_comp_entry_vec_s1_q;
@@ -2524,6 +2525,22 @@ module hnf_mshr_ctl `HNF_PARAM
                     ;
             end
 
+            // A second CompAck on this entry's DBID: a Stash write with ExpCompAck whose target pulls the
+            // line owes the Requester's CompAck (SS2.6.3) and the Stash target's (Table 2-8) on one DBID.
+            always_ff @(posedge clk or posedge rst)begin : mshr_get_compack2_s1_q_timing_logic
+                if(rst == 1'b1)
+                    mshr_get_compack2_s1_q[entry] <= 1'b0;
+                else if(mshr_can_retire_entry_sx1[entry])
+                    mshr_get_compack2_s1_q[entry] <= 1'b0;
+                else if((mshr_rsp_entry_vec_s0[entry] && mshr_getrsp_compack_s0) &&
+                        (mshr_get_compack_s1_q[entry] || (mshr_dat_entry_vec_s0[entry] && mshr_getdat_compack_s0)))
+                    mshr_get_compack2_s1_q[entry] <= 1'b1;
+                else if((mshr_dat_entry_vec_s0[entry] && mshr_getdat_compack_s0) && mshr_get_compack_s1_q[entry])
+                    mshr_get_compack2_s1_q[entry] <= 1'b1;
+                else
+                    ;
+            end
+
             always_ff @(posedge clk or posedge rst)begin : mshr_get_dbid_s1_q_timing_logic
                 if(rst == 1'b1)
                     mshr_get_dbid_s1_q[entry] <= 1'b0;
@@ -3209,7 +3226,9 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_compack_busy_set_sx[entry]   = (mshr_can_alloc_entry_s0[entry] & li_mshr_rxreq_expcompack_s0
                                                         & (li_mshr_rxreq_opcode_s0 != chie_pkg::REQ_WRITEEVICTOREVICT)) ||
                    (mshr_txdat_rn_rdy_set_sx[entry] & mshr_stash_pull_s1_q[entry] & mshr_stash_pull_issued_sx_q[entry]);
-            assign mshr_compack_busy_clr_sx[entry]   = (mshr_get_compack_s1_q[entry]);
+            // With a Data Pull issued for a Stash write that expected CompAck, both CompAcks are owed.
+            assign mshr_compack_busy_clr_sx[entry]   = mshr_get_compack_s1_q[entry] &
+                   (~(mshr_stash_pull_issued_sx_q[entry] & mshr_compack_s1_q[entry]) | mshr_get_compack2_s1_q[entry]);
             assign mshr_txsnp_rdy_set_sx[entry]      = (mshr_needsnp_sx7[entry]) ||
                    ((mshr_seq_snp_s1[entry] | mshr_snpq_snp_s1[entry]) & mshr_can_alloc_entry_s1_q[entry]);
             assign mshr_txsnp_rdy_clr_sx[entry]      = (mshr_txsnp_entry_vec_sx1[entry] & ~txsnp_mshr_busy_sx1);
