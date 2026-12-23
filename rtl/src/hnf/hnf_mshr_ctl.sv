@@ -1928,7 +1928,7 @@ module hnf_mshr_ctl `HNF_PARAM
     assign mshr_alloc_snp_s1        = (mshr_can_alloc_entry_s1_q) & (mshr_ro_s1_q | mshr_roinv_s1_q | mshr_rdnosd_s1_q | mshr_ru_s1_q | mshr_rc_s1_q | mshr_wu_s1_q | mshr_mu_s1_q | mshr_cu_s1_q | mshr_evi_s1_q | mshr_cs_s1_q | mshr_ci_s1_q | mshr_seq_snp_s1 | mshr_snpq_snp_s1);
     assign mshr_alloc_memrd_s1      = (mshr_can_alloc_entry_s1_q) & (mshr_rdnosnp_s1_q);
     assign mshr_alloc_memwr_s1      = (mshr_can_alloc_entry_s1_q) & (mshr_wrnosnp_s1_q | (mshr_wu_s1_q & ~mshr_wup_s1_q & ~mshr_memattr_allocate_s1 & ~mshr_wuf_seq));
-    assign mshr_alloc_datbuf_sn_s1  = (mshr_can_alloc_entry_s1_q) & ((({`MSHR_ENTRIES_NUM{mshr_excl_or_owo}} | mshr_wrzero_s1_q | mshr_atm_fwd_s1_q) & mshr_wrnosnp_s1_q) | (mshr_wc_s1_q) | ((mshr_wb_s1_q) & ~mshr_memattr_allocate_s1) | (mshr_wuf_s1_q & ~mshr_memattr_allocate_s1 & ({`MSHR_ENTRIES_NUM{mshr_order_owo}} | mshr_wrzero_s1_q | mshr_wuf_seq)));
+    assign mshr_alloc_datbuf_sn_s1  = (mshr_can_alloc_entry_s1_q) & ((({`MSHR_ENTRIES_NUM{mshr_excl_or_owo}} | mshr_wrzero_s1_q | mshr_atm_fwd_s1_q) & mshr_wrnosnp_s1_q) | (mshr_wc_s1_q) | ((mshr_wb_s1_q) & ~mshr_memattr_allocate_s1) | (mshr_wuf_s1_q & ~mshr_memattr_allocate_s1 & ({`MSHR_ENTRIES_NUM{mshr_order_owo}} | mshr_wrzero_s1_q | mshr_wuf_seq | mshr_stash_v_s1_q)));
     // Sec 4.2.2 (p.4-171, MUST) has a persistent CMO's completion reach the Point of
     // Persistence first, a CMO this Home passes on completes on the Subordinate's Comp,
     // and one owed a CompPersist answers with that -- each on the deferred slot instead of here.
@@ -1948,8 +1948,9 @@ module hnf_mshr_ctl `HNF_PARAM
     assign mshr_alloc_dmt_s1        = (mshr_can_alloc_entry_s1_q) & ((mshr_rdnosnp_s1_q | mshr_ro_s1_q) & (~{`MSHR_ENTRIES_NUM{mshr_dmt_closed}}));
     // Sec 4.2.3 (p.4-176, MUST): DWT "is never permitted" for a Write Zero, whose
     // line the Home sources itself -- so it relays that line downstream and holds
-    // the buffer entry until it has, the way an Exclusive or OWO write does.
-    assign mshr_alloc_dwt_s1        = (mshr_can_alloc_entry_s1_q) & ((mshr_wrnosnp_s1_q | (mshr_wuf_s1_q & ~mshr_memattr_allocate_s1 & mshr_wuf_tags_free)) & ~mshr_wrzero_s1_q & ~mshr_atm_fwd_s1_q & ~{`MSHR_ENTRIES_NUM{mshr_order_owo}} & ~{`MSHR_ENTRIES_NUM{mshr_request_excl}});
+    // the buffer entry until it has, the way an Exclusive or OWO write does. So does a
+    // stash write with a Stash target, as hnf_mshr_bypass decides.
+    assign mshr_alloc_dwt_s1        = (mshr_can_alloc_entry_s1_q) & ((mshr_wrnosnp_s1_q | (mshr_wuf_s1_q & ~mshr_stash_v_s1_q & ~mshr_memattr_allocate_s1 & mshr_wuf_tags_free)) & ~mshr_wrzero_s1_q & ~mshr_atm_fwd_s1_q & ~{`MSHR_ENTRIES_NUM{mshr_order_owo}} & ~{`MSHR_ENTRIES_NUM{mshr_request_excl}});
 
     //************************************************************************//
 
@@ -2316,7 +2317,8 @@ module hnf_mshr_ctl `HNF_PARAM
             always_ff @(posedge clk or posedge rst) begin: mshr_dat_mem_pkts_s1_q_timing_logic
                 if(rst == 1'b1)
                     mshr_dat_mem_pkts_s1_q[entry] <= '0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                // SS7.1.1 (p.7-295): the Data Pull is a Read of its own, so its memory data is counted from zero.
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_dat_mem_pkts_s1_q[entry] <= '0;
                 else if(mshr_dat_entry_vec_s0[entry] && mshr_mem_dat_s0 &&
                         (mshr_dat_mem_pkts_s1_q[entry] != opennoc_hnf_pkg::HNF_PKT_CNT_W'(`HNF_PKTS)))
@@ -2328,7 +2330,7 @@ module hnf_mshr_ctl `HNF_PARAM
             always_ff @(posedge clk or posedge rst) begin: mshr_dat_old_get_s1_q_timing_logic
                 if(rst == 1'b1)
                     mshr_dat_old_get_s1_q[entry] <= 1'b0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_dat_old_get_s1_q[entry] <= 1'b0;
                 else if(mshr_dat_entry_vec_s0[entry] && mshr_mem_dat_s0)
                     mshr_dat_old_get_s1_q[entry] <= (int'(mshr_dat_mem_pkts_s1_q[entry]) + 1 == `HNF_PKTS);
@@ -2429,7 +2431,7 @@ module hnf_mshr_ctl `HNF_PARAM
             always_ff @(posedge clk or posedge rst)begin : mshr_get_comp_s1_q_timing_logic
                 if(rst == 1'b1)
                     mshr_get_comp_s1_q[entry] <= 1'b0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_get_comp_s1_q[entry] <= 1'b0;
                 else if(mshr_rsp_entry_vec_s0[entry] && mshr_get_comp_s0)
                     mshr_get_comp_s1_q[entry] <= 1'b1;
@@ -2558,7 +2560,9 @@ module hnf_mshr_ctl `HNF_PARAM
                     mshr_get_dbid_s1_q[entry] <= 1'b0;
                 else if(mshr_rsp_entry_vec_s0[entry] && mshr_get_dbid_s0)
                     mshr_get_dbid_s1_q[entry] <= 1'b1;
-                else if(mshr_can_retire_entry_sx1[entry])
+                // SS2.3.2: the DBID belongs to the write it answered, which is complete
+                // when the Data Pull starts.
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_get_dbid_s1_q[entry] <= 1'b0;
             end
 
@@ -2579,7 +2583,7 @@ module hnf_mshr_ctl `HNF_PARAM
                     mshr_dn_dbid_tracetag_s1_q[entry] <= 1'b0;
                 else if(mshr_rsp_entry_vec_s0[entry] && mshr_get_dbid_s0)
                     mshr_dn_dbid_tracetag_s1_q[entry] <= li_mshr_rxrsp_tracetag_s0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_dn_dbid_tracetag_s1_q[entry] <= 1'b0;
             end
 
@@ -3042,7 +3046,10 @@ module hnf_mshr_ctl `HNF_PARAM
             // has completed, rather than racing it under the same identifier.
             // SS4.11.2 (p.4-243): while a Snoop response is pending only RetryAck/ReadReceipt may go to the
             // line, and the Data Pull is completed as a ReadUnique (Table 7-2): it waits for the whole round.
+            // The last Snoop response may itself arm the write's memory access, so the registered snoop busy
+            // bit is waited for too: it falls as that access's own busy bit rises.
             assign mshr_stash_pull_go_sx[entry]      = mshr_stash_pull_s1_q[entry] & ~mshr_snp_pending_sx[entry] &
+                   ~mshr_snp_busy_sx_q[entry] & ~mshr_tagfetch_pend_sx_q[entry] &
                    ~mshr_stash_pull_issued_sx_q[entry] &
                    ~mshr_mem_rd_busy_sx_q[entry] & ~mshr_mem_wr_busy_sx_q[entry] &
                    ~mshr_sn_data_busy_sx_q[entry] &

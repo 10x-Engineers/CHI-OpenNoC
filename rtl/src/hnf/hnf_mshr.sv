@@ -294,6 +294,7 @@ module hnf_mshr `HNF_PARAM
     wire                           req_snoopme_s0;
     chie_pkg::snp_opcode_e         req_stash_snpcode_s0;
     wire                           req_stash_s0;
+    wire                           req_stash_wr_tgt_s0;
 
     assign req_opcode_as_s0       = opennoc_hnf_pkg::hnf_serviced_as(li_mshr_rxreq_opcode_s0,
                                                                      req_excl_s0,
@@ -353,12 +354,15 @@ module hnf_mshr `HNF_PARAM
     // MUST) makes the returned value "the original value at the addressed location",
     // so the Home has to hold the line to read it, operate on it and keep the result.
     // Sec 2.9.3 (p.2-128) leaves that free -- Allocate is a hint either way.
-    // A Stash request allocates whatever the hint says, because SS7.4.2 (p.7-299)
-    // recommends it -- "it is recommended that he Home prefetches and allocates the
-    // cache line in the system cache" -- and because the Read that SS7.1.1's (p.7-295)
-    // Data Pull implies is served from that line. A non-allocating one would have to
-    // fetch it a second time, under a downstream identifier the write leg still owns.
+    // A Stash request without a target allocates whatever the hint says, because SS7.4.2
+    // (p.7-299) recommends it -- "it is recommended that he Home prefetches and allocates
+    // the cache line in the system cache". A stash write with a target does not allocate:
+    // its Data Pull is a Read of the line (SS7.1.1 p.7-295), and a fill of the same entry
+    // may evict a Dirty line, whose address then takes the entry's place in the address
+    // buffer. The pull waits for the write's own completion, so it reads memory.
+    assign req_stash_wr_tgt_s0    = req_stash_s0 & li_mshr_rxreq_stashnidvalid_s0 & ~opennoc_hnf_pkg::hnf_stash_dataless(li_mshr_rxreq_opcode_s0);
     assign req_l3_alloc_s0        = (li_mshr_rxreq_memattr_s0[3] | (req_atomic_s0 & ~req_atm_fwd_s0) | req_stash_s0) & ~req_wr_ptl_s0 & ~req_persist_s0 & ~req_cw_s0 &
+                                    ~req_stash_wr_tgt_s0 &
                                     ~opennoc_hnf_pkg::hnf_l3_alloc_declined(req_opcode_serviced_s0, req_stash_s0, li_mshr_rxreq_tagop_s0);
     wire [`MSHR_ENTRIES_NUM-1:0]   pipe_cam_hazard_entry_sx3_q;
     wire [`MSHR_ENTRIES_NUM-1:0]   pipe_sleep_entry_sx3_q;
@@ -389,6 +393,7 @@ module hnf_mshr `HNF_PARAM
                         .li_mshr_rxreq_cw_merge_s0                       (req_cw_merge_s0                      ),
                         .li_mshr_rxreq_atm_fwd_s0                        (req_atm_fwd_s0                       ),
                         .li_mshr_rxreq_l3_alloc_s0                       (req_l3_alloc_s0                      ),
+                        .li_mshr_rxreq_stash_wr_tgt_s0                   (req_stash_wr_tgt_s0                  ),
                         .li_mshr_rxreq_tracetag_s0                       (li_mshr_rxreq_tracetag_s0            ),
                         .li_mshr_rxreq_mpam_s0                           (li_mshr_rxreq_mpam_s0                ),
                         .li_mshr_rxreq_rsvdc_s0                          (li_mshr_rxreq_rsvdc_s0               ),
