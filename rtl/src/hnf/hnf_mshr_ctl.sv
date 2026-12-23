@@ -828,6 +828,7 @@ module hnf_mshr_ctl `HNF_PARAM
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_l3_memrd_sx7;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_dat_to_rn_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_l3_memwr_sx7;
+    wire [`MSHR_ENTRIES_NUM-1:0]   mshr_l3wb_round_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_snp_memwr_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_wup_memwr_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_snp_rd_l3fill_s1;
@@ -2055,9 +2056,13 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_snp_memrd_s1[entry]        = (mshr_snp_getall_s1[entry] & ~mshr_mem_rd_busy_sx_q[entry] & ~mshr_l3hit_sx8_q[entry] & ~mshr_dct_s1_q[entry] & ~mshr_snp_full_line_s1[entry] & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry]) & (mshr_ro_s1_q[entry] | mshr_roinv_s1_q[entry] |
                     mshr_ru_s1_q[entry] | mshr_rdnosd_s1_q[entry] | mshr_rc_s1_q[entry] | (mshr_wup_s1_q[entry] & mshr_l3_alloc_s1_q[entry])));
             // SS12.3 (p.12-374, MUST): Dirty tags a Snoopee passed are written back or passed on.
-            assign mshr_snp_memwr_s1[entry]        = (mshr_snp_get_64B_s1[entry] & mshr_snp_d_s1_q[entry] & (mshr_cu_s1_q[entry] | mshr_cs_s1_q[entry] | mshr_ci_s1_q[entry] | mshr_seq_s1_q[entry] | mshr_ro_s1_q[entry] | mshr_roinv_s1_q[entry] |
+            // SS2.5.2 (p.2-87): one TxnID, one write. A Dirty L3 line of a request that also
+            // snoops is written when the round ends, with the snooped data where that is Dirty.
+            assign mshr_l3wb_round_s1[entry]       = (mshr_cu_s1_q[entry] | mshr_cs_s1_q[entry] | mshr_ci_s1_q[entry] | mshr_ru_s1_q[entry] | mshr_mu_s1_q[entry]);
+            assign mshr_snp_memwr_s1[entry]        = (mshr_snp_getall_s1[entry] & mshr_snp_get_64B_s1[entry] & mshr_snp_d_s1_q[entry] & (mshr_cu_s1_q[entry] | mshr_cs_s1_q[entry] | mshr_ci_s1_q[entry] | mshr_seq_s1_q[entry] | mshr_ro_s1_q[entry] | mshr_roinv_s1_q[entry] |
                                                       (mshr_mu_s1_q[entry] & ~mshr_tagop_update[entry]) |
-                                                      (mshr_ru_s1_q[entry] & ~mshr_rd_owes_tags[entry] & dbf_mshr_tags_dirty_sx[entry])));
+                                                      (mshr_ru_s1_q[entry] & ~mshr_rd_owes_tags[entry] & dbf_mshr_tags_dirty_sx[entry]))) |
+                   (mshr_l3wb_round_s1[entry] & mshr_snp_getall_s1[entry] & mshr_l3dat_sn_sx8_q[entry]);
             assign mshr_wuf_memwr_s1[entry]        = (mshr_wuf_seq[entry] & mshr_snp_getall_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry]));
             assign mshr_wup_memwr_s1[entry]        = (mshr_wup_s1_q[entry] & ~mshr_l3_alloc_s1_q[entry] & (mshr_snp_getall_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])));
             assign mshr_snp_rd_l3fill_s1[entry]    = (mshr_snp_full_line_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry] & (mshr_rdnosd_s1_q[entry] | mshr_rc_s1_q[entry]));
@@ -2984,7 +2989,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_l3_memwr_sx7[entry]     = mshr_l3_entry_vec_sx7[entry] & ((l3_hit_d_sx7_q & (l3_opcode_sx7_q == chie_pkg::REQ_CLEANSHARED | l3_opcode_sx7_q == chie_pkg::REQ_CLEANINVALID | l3_opcode_sx7_q == chie_pkg::REQ_CLEANUNIQUE | (!l3_sfhit_sx7_q & l3_opcode_sx7_q == chie_pkg::REQ_READCLEAN))) |
                     ((l3_opcode_sx7_q == chie_pkg::REQ_WRITEUNIQUEPTL) & ~mshr_l3_alloc_s1_q[entry] & ~l3_sfhit_sx7_q & l3_rd_busy_s2_q[entry]) |
                     ((l3_opcode_sx7_q == chie_pkg::REQ_WRITEUNIQUEFULL) & mshr_wuf_seq[entry] & ~l3_sfhit_sx7_q & l3_rd_busy_s2_q[entry]) |
-                    mshr_l3_tagwb_sx7[entry]);
+                    mshr_l3_tagwb_sx7[entry]) & ~(mshr_needsnp_sx7[entry] & mshr_l3wb_round_s1[entry]);
             assign mshr_l3dat_rn_sx7[entry]     = mshr_l3_entry_vec_sx7[entry] & l3_hit_sx7_q & (l3_opcode_sx7_q == chie_pkg::REQ_READONCE | l3_opcode_sx7_q == chie_pkg::REQ_READONCECLEANINVALID | l3_opcode_sx7_q == chie_pkg::REQ_READONCEMAKEINVALID | l3_opcode_sx7_q == chie_pkg::REQ_READCLEAN | l3_opcode_sx7_q == chie_pkg::REQ_READNOTSHAREDDIRTY | l3_opcode_sx7_q == chie_pkg::REQ_READUNIQUE);
             // SS12.1 (p.12-372, MUST): a cache holding data without its tags reads both.
             assign mshr_l3_tagfetch_sx7[entry]  = (mshr_l3dat_rn_sx7[entry] |
@@ -3072,7 +3077,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_mem_wr_busy_set_sx[entry]    = (mshr_alloc_memwr_s1[entry] & ~excl_fail_s1) ||
                    (mshr_cb_wr_mem_s1_q[entry] & mshr_dat_entry_vec_s1_q[entry]) ||
                    (mshr_l3_memwr_sx7[entry]) ||
-                   (mshr_snp_memwr_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry]) ||
+                   (mshr_snp_memwr_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])) ||
                    (mshr_wup_memwr_s1[entry]) || (mshr_wuf_memwr_s1[entry]) ||
                    (mshr_l3_evict_sx7[entry]);
             // Sec 4.5.1 (p.4-199) lets a Subordinate combine Comp with the DBID grant,
@@ -3088,7 +3093,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_mem_wr_rdy_set_sx[entry]     = (mshr_alloc_memwr_s1[entry] & txreq_mshr_bypass_lost_s1 & ~excl_fail_s1) ||
                    (mshr_cb_wr_mem_s1_q[entry] & mshr_dat_entry_vec_s1_q[entry]) ||
                    (mshr_l3_memwr_sx7[entry]) ||
-                   (mshr_snp_memwr_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry]) ||
+                   (mshr_snp_memwr_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])) ||
                    (mshr_wup_memwr_s1[entry]) || (mshr_wuf_memwr_s1[entry]) ||
                    (mshr_l3_evict_sx7[entry]) ||
                    (mshr_mem_wr_busy_sx_q[entry] & mshr_resent_s1_q[entry]);
@@ -3126,7 +3131,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_rn_data_busy_clr_sx[entry]   = (txdat_mshr_clr_dbf_busy_entry_vec_sx3[entry]);
             assign mshr_sn_data_busy_set_sx[entry]   = (mshr_alloc_datbuf_sn_s1[entry]) ||
                    (mshr_l3_memwr_sx7[entry]) ||
-                   (mshr_snp_memwr_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry]) ||
+                   (mshr_snp_memwr_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])) ||
                    (mshr_wup_memwr_s1[entry]) ||
                    (mshr_l3_evict_sx7[entry]) ||
                    (mshr_errwrdat_s1_q[entry] & mshr_can_alloc_entry_s1_q[entry]);
