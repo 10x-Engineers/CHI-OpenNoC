@@ -2479,6 +2479,10 @@ module hnf_mshr_ctl `HNF_PARAM
                     mshr_retry_s1_q[entry] <= (mshr_pcrdtype_cnt_s1_q[mshr_pcrd_type_get_s0] != {`MSHR_ENTRIES_WIDTH{1'b0}});
                 else if(mshr_resent_entry_vec_s0[entry])
                     mshr_retry_s1_q[entry] <= 1'b1;
+                // SS2.11 (p.2-145, MUST): the credit is spent by the resend, so a later request of the
+                // same entry is a first attempt again.
+                else if(txreq_mshr_won_sx1 & mshr_txreq_entry_vec_sx1[entry])
+                    mshr_retry_s1_q[entry] <= 1'b0;
             end
         end
     endgenerate
