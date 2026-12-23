@@ -42,6 +42,7 @@ module hnf_cache_pipeline `HNF_PARAM
     input  wire                                     mshr_l3_snoopme_sx1_q,
     input  wire [chie_pkg::NID_WIDTH-1:0]           mshr_l3_stash_nid_sx1_q,
     input  wire                                     mshr_l3_stash_v_sx1_q,
+    input  wire [`MSHR_ENTRIES_NUM-1:0]             mshr_stash_pull_issued_sx,
     input  wire [CHIE_NID_WIDTH_PARAM-1:0]          mshr_l3_rnf_sx1_q,
     input  wire                                     mshr_l3_fill_dirty_sx1_q,
     input  wire                                     mshr_l3_seq_retire_sx1_q,
@@ -400,6 +401,7 @@ module hnf_cache_pipeline `HNF_PARAM
     wire                                     pipe_stash_other_holder_sx4;
     wire [`RNF_NUM-1:0]                      pipe_sf_snp_unq_tgt_vec_sx4;
     wire [`RNF_NUM-1:0]                      pipe_sf_tgt_vec_sx4;
+    wire                                     pipe_pull_sx4;
 
     // SF update signals
     wire [`RNF_NUM*2-1:0]                    pipe_sf_update_state_sx4;
@@ -1651,9 +1653,14 @@ module hnf_cache_pipeline `HNF_PARAM
     // the whole record, which keeps their Resp and the directory in step.
     assign pipe_sf_other_defer_sx4 = (op_rdnsd_sx4_q | op_rdclean_sx4_q) ? pipe_sf_other_match_sx4 : pipe_sf_other_coherent_match_sx4;
 
+    // SS7.3 (p.7-298, MUST): the Data Pull is served inside the Stash request's transaction. The Stash
+    // snoop was sent only where no peer but its target could hold the line, so the pull's own lookup
+    // starts no second snoop round -- also when the line has been queued for back-invalidation since.
+    assign pipe_pull_sx4 = mshr_stash_pull_issued_sx[pipe_mshr_idx_sx_q[SX4]] & ~pipe_fill_sx4;
     assign pipe_sf_tgt_vec_sx4[`RNF_NUM-1:0] = ((op_cmo_cs_sx4_q ? pipe_sf_snp_unq_tgt_vec_sx4[`RNF_NUM-1:0] : pipe_sf_snp_tgt_vec_sx4[`RNF_NUM-1:0])
                                              | pipe_stash_tgt_vec_sx4[`RNF_NUM-1:0])
-                                             & sysco_snp_gen_en[`RNF_NUM-1:0];
+                                             & sysco_snp_gen_en[`RNF_NUM-1:0]
+                                             & {`RNF_NUM{~pipe_pull_sx4}};
     assign pipe_sf_wr_state_sx4[`RNF_NUM*2-1:0] = (pipe_sf_other_match_sx4 | pipe_sf_self_match_sx4) ? pipe_sf_update_state_sx4[`RNF_NUM*2-1:0] : pipe_sf_insert_state_sx4[`RNF_NUM*2-1:0];
 
     //////////////////////////////////////////////////////////////////////////////
@@ -1679,7 +1686,7 @@ module hnf_cache_pipeline `HNF_PARAM
                 gi<`RNF_NUM;
                 gi=gi+1)begin
             assign pipe_biq_hit_tgt_vec_sx5[gi]
-                   = ~pipe_sf_self_valid_mask_sx4_q[gi*2] & sysco_snp_gen_en[gi];
+                   = ~pipe_sf_self_valid_mask_sx4_q[gi*2] & sysco_snp_gen_en[gi] & ~pipe_pull_sx4;
         end
     endgenerate
     //=============================================================================

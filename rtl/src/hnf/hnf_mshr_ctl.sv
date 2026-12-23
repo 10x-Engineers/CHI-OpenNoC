@@ -289,6 +289,7 @@ module hnf_mshr_ctl `HNF_PARAM
     output logic                               mshr_l3_snoopme_sx1_q,
     output logic [chie_pkg::NID_WIDTH-1:0]     mshr_l3_stash_nid_sx1_q,
     output logic                               mshr_l3_stash_v_sx1_q,
+    output wire  [`MSHR_ENTRIES_NUM-1:0]       mshr_stash_pull_issued_sx,
     output logic                               mshr_l3_req_en_sx1_q,
     // Sec 9.3 (p.9-336, MUST): of an errored transaction's data packets "the data
     // values are not required to be valid", so this fill's line must not be allocated
@@ -3049,6 +3050,7 @@ module hnf_mshr_ctl `HNF_PARAM
             // line, and the Data Pull is completed as a ReadUnique (Table 7-2): it waits for the whole round.
             // The last Snoop response may itself arm the write's memory access, so the registered snoop busy
             // bit is waited for too: it falls as that access's own busy bit rises.
+            assign mshr_stash_pull_issued_sx[entry]  = mshr_stash_pull_issued_sx_q[entry];
             assign mshr_stash_pull_go_sx[entry]      = mshr_stash_pull_s1_q[entry] & ~mshr_snp_pending_sx[entry] &
                    ~mshr_snp_busy_sx_q[entry] & ~mshr_tagfetch_pend_sx_q[entry] &
                    ~mshr_stash_pull_issued_sx_q[entry] &
