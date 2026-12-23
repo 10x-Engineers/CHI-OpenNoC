@@ -1992,8 +1992,12 @@ module hnf_mshr_ctl `HNF_PARAM
             // RXRSP while the target answers on RXDAT, so the channel is chosen by SrcID.
             assign mshr_stash_pull_on_rsp_s0[entry] = mshr_snprsp_entry_vec_s0[entry] &
                                                       (li_mshr_rxrsp_srcid_s0 == mshr_stash_nid_s1_q[entry]);
+            // Only the answer to a Stash snoop carries DataPull. In a data response to any
+            // other snoop the bits are DataSource (SS13.10.54 p.13-441), and the target of
+            // a Stash request gets another snoop when its line is queued for
+            // back-invalidation -- mshr_stash_bit_sx8_q is empty then.
             assign mshr_stash_pull_set_s0[entry] =
-                   mshr_stash_v_s1_q[entry] & ~mshr_stash_pull_s1_q[entry] &
+                   mshr_stash_v_s1_q[entry] & ~mshr_stash_pull_s1_q[entry] & (|mshr_stash_bit_sx8_q[entry]) &
                    ((mshr_snprsp_entry_vec_s0[entry] &
                      opennoc_hnf_pkg::hnf_data_pull(li_mshr_rxrsp_fwdstate_s0) &
                      (li_mshr_rxrsp_srcid_s0 == mshr_stash_nid_s1_q[entry])) |
