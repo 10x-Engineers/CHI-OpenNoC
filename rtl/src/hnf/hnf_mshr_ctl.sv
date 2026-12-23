@@ -2755,7 +2755,8 @@ module hnf_mshr_ctl `HNF_PARAM
                 else if(mshr_can_retire_entry_sx1[entry])
                     mshr_snpcnt_sx_q[entry] <= {`MSHR_SNPCNT_WIDTH{1'b0}};
                 else if(mshr_l3_entry_vec_sx7[entry] && l3_rd_busy_s2_q[entry])
-                    mshr_snpcnt_sx_q[entry] <= l3_snp_cnt;
+                    // Only a snoop round has responses to count; a read served by the L3 snoops no one.
+                    mshr_snpcnt_sx_q[entry] <= mshr_needsnp_sx7[entry] ? l3_snp_cnt : {`MSHR_SNPCNT_WIDTH{1'b0}};
                 else if(mshr_seq_s1_q[entry] && mshr_can_alloc_entry_s1_q[entry])
                     mshr_snpcnt_sx_q[entry] <= seq_snp_cnt;
                 else if(mshr_snpq_s1_q[entry] && mshr_can_alloc_entry_s1_q[entry])
