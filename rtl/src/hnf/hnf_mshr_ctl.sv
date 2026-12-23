@@ -2257,7 +2257,10 @@ module hnf_mshr_ctl `HNF_PARAM
                    (mshr_dat_old_get_s1_q[entry] | (mshr_l3hit_sx8_q[entry] & ~mshr_tagfetch_pend_sx_q[entry] & ~mshr_tagfetch_issued_sx_q[entry] &
                                                     ~mshr_l3_tagfetch_sx7[entry])) &
                    (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx8_q[entry]) &
-                   mshr_wup_s1_q[entry] & mshr_l3_alloc_s1_q[entry];
+                   mshr_wup_s1_q[entry] & mshr_l3_alloc_s1_q[entry] &
+                   // SS7.1.1 (p.7-295): the Data Pull is a read of its own, after the write's fill. Its lookup must not
+                   // complete the merge again, which would end the pull's memory read before its data or RetryAck.
+                   ~mshr_stash_pull_issued_sx_q[entry];
             assign mshr_dat_to_rn_s1[entry]      = ((mshr_dat_old_get_s1_q[entry] |
                                                      ((int'(mshr_dat_mem_pkts_s1_q[entry]) >= chie_pkg::pkts_of_size(mshr_size_s1_q[entry])) &
                                                       (mshr_size_s1_q[entry] != chie_pkg::SIZE_64B))) & (mshr_snp_getnum_s1_q[entry] == mshr_snpcnt_sx_q[entry]) &
