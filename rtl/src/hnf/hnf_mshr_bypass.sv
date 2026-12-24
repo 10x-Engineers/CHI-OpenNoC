@@ -46,6 +46,8 @@ module hnf_mshr_bypass `HNF_PARAM
     input  wire                                li_mshr_rxreq_cw_merge_s0,
     input  wire                                li_mshr_rxreq_atm_fwd_s0,
     input  wire                                li_mshr_rxreq_l3_alloc_s0,
+    // A stash write with a Stash target: its data passes through this Home, so no DWT.
+    input  wire                                li_mshr_rxreq_stash_wr_tgt_s0,
     input  wire                                li_mshr_rxreq_tracetag_s0,
     input  chie_pkg::mpam_s                    li_mshr_rxreq_mpam_s0,
     input  chie_pkg::req_rsvdc_t               li_mshr_rxreq_rsvdc_s0,
@@ -375,7 +377,7 @@ module hnf_mshr_bypass `HNF_PARAM
     // Observation, whose data this Home takes itself.
     assign dwt_eligible_s0      = (!li_mshr_rxreq_wrzero_s0) &&
            (!(li_mshr_rxreq_order_s0 == 2'b10 && li_mshr_rxreq_expcompack_s0==1));
-    assign do_dwt_wuf_s0        = dwt_eligible_s0 && (li_mshr_rxreq_opcode_s0 == chie_pkg::REQ_WRITEUNIQUEFULL) && (!li_mshr_rxreq_l3_alloc_s0) &&
+    assign do_dwt_wuf_s0        = dwt_eligible_s0 && (li_mshr_rxreq_opcode_s0 == chie_pkg::REQ_WRITEUNIQUEFULL) && (!li_mshr_rxreq_l3_alloc_s0) && (!li_mshr_rxreq_stash_wr_tgt_s0) &&
                                   wuf_no_tags_owed_s0;
     assign do_dwt_wrnosnpfull_s0 = do_dwt_wuf_s0 ||
            (dwt_eligible_s0 && (!li_mshr_rxreq_excl_s0) && (li_mshr_rxreq_opcode_s0 == chie_pkg::REQ_WRITENOSNPFULL));

@@ -363,6 +363,7 @@ module hnf `HNF_PARAM
     wire                                     mshr_l3_snoopme_sx1_q;
     wire [chie_pkg::NID_WIDTH-1:0]           mshr_l3_stash_nid_sx1_q;
     wire                                     mshr_l3_stash_v_sx1_q;
+    wire [`MSHR_ENTRIES_NUM-1:0]             mshr_stash_pull_issued_sx;
     wire [CHIE_NID_WIDTH_PARAM-1:0]          mshr_l3_rnf_sx1_q;
     wire                                     mshr_l3_fill_dirty_sx1_q;
     wire                                     mshr_l3_seq_retire_sx1_q;
@@ -947,6 +948,7 @@ module hnf `HNF_PARAM
                  .mshr_l3_snoopme_sx1_q                        (mshr_l3_snoopme_sx1_q             ),
                  .mshr_l3_stash_nid_sx1_q                      (mshr_l3_stash_nid_sx1_q           ),
                  .mshr_l3_stash_v_sx1_q                        (mshr_l3_stash_v_sx1_q             ),
+                 .mshr_stash_pull_issued_sx                    (mshr_stash_pull_issued_sx         ),
                  .mshr_l3_opcode_sx1_q                         (mshr_l3_opcode_sx1_q              ),
                  .mshr_l3_req_en_sx1_q                         (mshr_l3_req_en_sx1_q              ),
                  .mshr_l3_dn_err_sx1_q                         (mshr_l3_dn_err_sx1_q              ),
@@ -971,6 +973,7 @@ module hnf `HNF_PARAM
                            .mshr_l3_snoopme_sx1_q                        (mshr_l3_snoopme_sx1_q             ),
                            .mshr_l3_stash_nid_sx1_q                      (mshr_l3_stash_nid_sx1_q           ),
                            .mshr_l3_stash_v_sx1_q                        (mshr_l3_stash_v_sx1_q             ),
+                           .mshr_stash_pull_issued_sx                    (mshr_stash_pull_issued_sx         ),
                            .mshr_l3_opcode_sx1_q                         (mshr_l3_opcode_sx1_q              ),
                            .mshr_l3_rnf_sx1_q                            (mshr_l3_rnf_sx1_q                 ),
                            .mshr_l3_fill_dirty_sx1_q                     (mshr_l3_fill_dirty_sx1_q          ),

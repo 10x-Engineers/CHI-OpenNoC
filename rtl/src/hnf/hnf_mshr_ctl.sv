@@ -289,6 +289,7 @@ module hnf_mshr_ctl `HNF_PARAM
     output logic                               mshr_l3_snoopme_sx1_q,
     output logic [chie_pkg::NID_WIDTH-1:0]     mshr_l3_stash_nid_sx1_q,
     output logic                               mshr_l3_stash_v_sx1_q,
+    output wire  [`MSHR_ENTRIES_NUM-1:0]       mshr_stash_pull_issued_sx,
     output logic                               mshr_l3_req_en_sx1_q,
     // Sec 9.3 (p.9-336, MUST): of an errored transaction's data packets "the data
     // values are not required to be valid", so this fill's line must not be allocated
@@ -828,6 +829,7 @@ module hnf_mshr_ctl `HNF_PARAM
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_l3_memrd_sx7;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_dat_to_rn_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_l3_memwr_sx7;
+    wire [`MSHR_ENTRIES_NUM-1:0]   mshr_l3wb_round_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_snp_memwr_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_wup_memwr_s1;
     wire [`MSHR_ENTRIES_NUM-1:0]   mshr_snp_rd_l3fill_s1;
@@ -1927,7 +1929,7 @@ module hnf_mshr_ctl `HNF_PARAM
     assign mshr_alloc_snp_s1        = (mshr_can_alloc_entry_s1_q) & (mshr_ro_s1_q | mshr_roinv_s1_q | mshr_rdnosd_s1_q | mshr_ru_s1_q | mshr_rc_s1_q | mshr_wu_s1_q | mshr_mu_s1_q | mshr_cu_s1_q | mshr_evi_s1_q | mshr_cs_s1_q | mshr_ci_s1_q | mshr_seq_snp_s1 | mshr_snpq_snp_s1);
     assign mshr_alloc_memrd_s1      = (mshr_can_alloc_entry_s1_q) & (mshr_rdnosnp_s1_q);
     assign mshr_alloc_memwr_s1      = (mshr_can_alloc_entry_s1_q) & (mshr_wrnosnp_s1_q | (mshr_wu_s1_q & ~mshr_wup_s1_q & ~mshr_memattr_allocate_s1 & ~mshr_wuf_seq));
-    assign mshr_alloc_datbuf_sn_s1  = (mshr_can_alloc_entry_s1_q) & ((({`MSHR_ENTRIES_NUM{mshr_excl_or_owo}} | mshr_wrzero_s1_q | mshr_atm_fwd_s1_q) & mshr_wrnosnp_s1_q) | (mshr_wc_s1_q) | ((mshr_wb_s1_q) & ~mshr_memattr_allocate_s1) | (mshr_wuf_s1_q & ~mshr_memattr_allocate_s1 & ({`MSHR_ENTRIES_NUM{mshr_order_owo}} | mshr_wrzero_s1_q | mshr_wuf_seq)));
+    assign mshr_alloc_datbuf_sn_s1  = (mshr_can_alloc_entry_s1_q) & ((({`MSHR_ENTRIES_NUM{mshr_excl_or_owo}} | mshr_wrzero_s1_q | mshr_atm_fwd_s1_q) & mshr_wrnosnp_s1_q) | (mshr_wc_s1_q) | ((mshr_wb_s1_q) & ~mshr_memattr_allocate_s1) | (mshr_wuf_s1_q & ~mshr_memattr_allocate_s1 & ({`MSHR_ENTRIES_NUM{mshr_order_owo}} | mshr_wrzero_s1_q | mshr_wuf_seq | mshr_stash_v_s1_q)));
     // Sec 4.2.2 (p.4-171, MUST) has a persistent CMO's completion reach the Point of
     // Persistence first, a CMO this Home passes on completes on the Subordinate's Comp,
     // and one owed a CompPersist answers with that -- each on the deferred slot instead of here.
@@ -1947,8 +1949,9 @@ module hnf_mshr_ctl `HNF_PARAM
     assign mshr_alloc_dmt_s1        = (mshr_can_alloc_entry_s1_q) & ((mshr_rdnosnp_s1_q | mshr_ro_s1_q) & (~{`MSHR_ENTRIES_NUM{mshr_dmt_closed}}));
     // Sec 4.2.3 (p.4-176, MUST): DWT "is never permitted" for a Write Zero, whose
     // line the Home sources itself -- so it relays that line downstream and holds
-    // the buffer entry until it has, the way an Exclusive or OWO write does.
-    assign mshr_alloc_dwt_s1        = (mshr_can_alloc_entry_s1_q) & ((mshr_wrnosnp_s1_q | (mshr_wuf_s1_q & ~mshr_memattr_allocate_s1 & mshr_wuf_tags_free)) & ~mshr_wrzero_s1_q & ~mshr_atm_fwd_s1_q & ~{`MSHR_ENTRIES_NUM{mshr_order_owo}} & ~{`MSHR_ENTRIES_NUM{mshr_request_excl}});
+    // the buffer entry until it has, the way an Exclusive or OWO write does. So does a
+    // stash write with a Stash target, as hnf_mshr_bypass decides.
+    assign mshr_alloc_dwt_s1        = (mshr_can_alloc_entry_s1_q) & ((mshr_wrnosnp_s1_q | (mshr_wuf_s1_q & ~mshr_stash_v_s1_q & ~mshr_memattr_allocate_s1 & mshr_wuf_tags_free)) & ~mshr_wrzero_s1_q & ~mshr_atm_fwd_s1_q & ~{`MSHR_ENTRIES_NUM{mshr_order_owo}} & ~{`MSHR_ENTRIES_NUM{mshr_request_excl}});
 
     //************************************************************************//
 
@@ -1989,8 +1992,12 @@ module hnf_mshr_ctl `HNF_PARAM
             // RXRSP while the target answers on RXDAT, so the channel is chosen by SrcID.
             assign mshr_stash_pull_on_rsp_s0[entry] = mshr_snprsp_entry_vec_s0[entry] &
                                                       (li_mshr_rxrsp_srcid_s0 == mshr_stash_nid_s1_q[entry]);
+            // Only the answer to a Stash snoop carries DataPull. In a data response to any
+            // other snoop the bits are DataSource (SS13.10.54 p.13-441), and the target of
+            // a Stash request gets another snoop when its line is queued for
+            // back-invalidation -- mshr_stash_bit_sx8_q is empty then.
             assign mshr_stash_pull_set_s0[entry] =
-                   mshr_stash_v_s1_q[entry] & ~mshr_stash_pull_s1_q[entry] &
+                   mshr_stash_v_s1_q[entry] & ~mshr_stash_pull_s1_q[entry] & (|mshr_stash_bit_sx8_q[entry]) &
                    ((mshr_snprsp_entry_vec_s0[entry] &
                      opennoc_hnf_pkg::hnf_data_pull(li_mshr_rxrsp_fwdstate_s0) &
                      (li_mshr_rxrsp_srcid_s0 == mshr_stash_nid_s1_q[entry])) |
@@ -2055,9 +2062,13 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_snp_memrd_s1[entry]        = (mshr_snp_getall_s1[entry] & ~mshr_mem_rd_busy_sx_q[entry] & ~mshr_l3hit_sx8_q[entry] & ~mshr_dct_s1_q[entry] & ~mshr_snp_full_line_s1[entry] & (mshr_snprsp_entry_vec_s1_q[entry] | mshr_snpdat_entry_vec_s1_q[entry]) & (mshr_ro_s1_q[entry] | mshr_roinv_s1_q[entry] |
                     mshr_ru_s1_q[entry] | mshr_rdnosd_s1_q[entry] | mshr_rc_s1_q[entry] | (mshr_wup_s1_q[entry] & mshr_l3_alloc_s1_q[entry])));
             // SS12.3 (p.12-374, MUST): Dirty tags a Snoopee passed are written back or passed on.
-            assign mshr_snp_memwr_s1[entry]        = (mshr_snp_get_64B_s1[entry] & mshr_snp_d_s1_q[entry] & (mshr_cu_s1_q[entry] | mshr_cs_s1_q[entry] | mshr_ci_s1_q[entry] | mshr_seq_s1_q[entry] | mshr_ro_s1_q[entry] | mshr_roinv_s1_q[entry] |
+            // SS2.5.2 (p.2-87): one TxnID, one write. A Dirty L3 line of a request that also
+            // snoops is written when the round ends, with the snooped data where that is Dirty.
+            assign mshr_l3wb_round_s1[entry]       = (mshr_cu_s1_q[entry] | mshr_cs_s1_q[entry] | mshr_ci_s1_q[entry] | mshr_ru_s1_q[entry] | mshr_mu_s1_q[entry]);
+            assign mshr_snp_memwr_s1[entry]        = (mshr_snp_getall_s1[entry] & mshr_snp_get_64B_s1[entry] & mshr_snp_d_s1_q[entry] & (mshr_cu_s1_q[entry] | mshr_cs_s1_q[entry] | mshr_ci_s1_q[entry] | mshr_seq_s1_q[entry] | mshr_ro_s1_q[entry] | mshr_roinv_s1_q[entry] |
                                                       (mshr_mu_s1_q[entry] & ~mshr_tagop_update[entry]) |
-                                                      (mshr_ru_s1_q[entry] & ~mshr_rd_owes_tags[entry] & dbf_mshr_tags_dirty_sx[entry])));
+                                                      (mshr_ru_s1_q[entry] & ~mshr_rd_owes_tags[entry] & dbf_mshr_tags_dirty_sx[entry]))) |
+                   (mshr_l3wb_round_s1[entry] & mshr_snp_getall_s1[entry] & mshr_l3dat_sn_sx8_q[entry]);
             assign mshr_wuf_memwr_s1[entry]        = (mshr_wuf_seq[entry] & mshr_snp_getall_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry]));
             assign mshr_wup_memwr_s1[entry]        = (mshr_wup_s1_q[entry] & ~mshr_l3_alloc_s1_q[entry] & (mshr_snp_getall_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])));
             assign mshr_snp_rd_l3fill_s1[entry]    = (mshr_snp_full_line_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry] & (mshr_rdnosd_s1_q[entry] | mshr_rc_s1_q[entry]));
@@ -2252,7 +2263,10 @@ module hnf_mshr_ctl `HNF_PARAM
                    (mshr_dat_old_get_s1_q[entry] | (mshr_l3hit_sx8_q[entry] & ~mshr_tagfetch_pend_sx_q[entry] & ~mshr_tagfetch_issued_sx_q[entry] &
                                                     ~mshr_l3_tagfetch_sx7[entry])) &
                    (mshr_snp_getall_s1[entry] | mshr_neednosnp_sx8_q[entry]) &
-                   mshr_wup_s1_q[entry] & mshr_l3_alloc_s1_q[entry];
+                   mshr_wup_s1_q[entry] & mshr_l3_alloc_s1_q[entry] &
+                   // SS7.1.1 (p.7-295): the Data Pull is a read of its own, after the write's fill. Its lookup must not
+                   // complete the merge again, which would end the pull's memory read before its data or RetryAck.
+                   ~mshr_stash_pull_issued_sx_q[entry];
             assign mshr_dat_to_rn_s1[entry]      = ((mshr_dat_old_get_s1_q[entry] |
                                                      ((int'(mshr_dat_mem_pkts_s1_q[entry]) >= chie_pkg::pkts_of_size(mshr_size_s1_q[entry])) &
                                                       (mshr_size_s1_q[entry] != chie_pkg::SIZE_64B))) & (mshr_snp_getnum_s1_q[entry] == mshr_snpcnt_sx_q[entry]) &
@@ -2308,7 +2322,8 @@ module hnf_mshr_ctl `HNF_PARAM
             always_ff @(posedge clk or posedge rst) begin: mshr_dat_mem_pkts_s1_q_timing_logic
                 if(rst == 1'b1)
                     mshr_dat_mem_pkts_s1_q[entry] <= '0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                // SS7.1.1 (p.7-295): the Data Pull is a Read of its own, so its memory data is counted from zero.
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_dat_mem_pkts_s1_q[entry] <= '0;
                 else if(mshr_dat_entry_vec_s0[entry] && mshr_mem_dat_s0 &&
                         (mshr_dat_mem_pkts_s1_q[entry] != opennoc_hnf_pkg::HNF_PKT_CNT_W'(`HNF_PKTS)))
@@ -2320,7 +2335,7 @@ module hnf_mshr_ctl `HNF_PARAM
             always_ff @(posedge clk or posedge rst) begin: mshr_dat_old_get_s1_q_timing_logic
                 if(rst == 1'b1)
                     mshr_dat_old_get_s1_q[entry] <= 1'b0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_dat_old_get_s1_q[entry] <= 1'b0;
                 else if(mshr_dat_entry_vec_s0[entry] && mshr_mem_dat_s0)
                     mshr_dat_old_get_s1_q[entry] <= (int'(mshr_dat_mem_pkts_s1_q[entry]) + 1 == `HNF_PKTS);
@@ -2421,7 +2436,7 @@ module hnf_mshr_ctl `HNF_PARAM
             always_ff @(posedge clk or posedge rst)begin : mshr_get_comp_s1_q_timing_logic
                 if(rst == 1'b1)
                     mshr_get_comp_s1_q[entry] <= 1'b0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_get_comp_s1_q[entry] <= 1'b0;
                 else if(mshr_rsp_entry_vec_s0[entry] && mshr_get_comp_s0)
                     mshr_get_comp_s1_q[entry] <= 1'b1;
@@ -2474,6 +2489,10 @@ module hnf_mshr_ctl `HNF_PARAM
                     mshr_retry_s1_q[entry] <= (mshr_pcrdtype_cnt_s1_q[mshr_pcrd_type_get_s0] != {`MSHR_ENTRIES_WIDTH{1'b0}});
                 else if(mshr_resent_entry_vec_s0[entry])
                     mshr_retry_s1_q[entry] <= 1'b1;
+                // SS2.11 (p.2-145, MUST): the credit is spent by the resend, so a later request of the
+                // same entry is a first attempt again.
+                else if(txreq_mshr_won_sx1 & mshr_txreq_entry_vec_sx1[entry])
+                    mshr_retry_s1_q[entry] <= 1'b0;
             end
         end
     endgenerate
@@ -2546,7 +2565,9 @@ module hnf_mshr_ctl `HNF_PARAM
                     mshr_get_dbid_s1_q[entry] <= 1'b0;
                 else if(mshr_rsp_entry_vec_s0[entry] && mshr_get_dbid_s0)
                     mshr_get_dbid_s1_q[entry] <= 1'b1;
-                else if(mshr_can_retire_entry_sx1[entry])
+                // SS2.3.2: the DBID belongs to the write it answered, which is complete
+                // when the Data Pull starts.
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_get_dbid_s1_q[entry] <= 1'b0;
             end
 
@@ -2567,7 +2588,7 @@ module hnf_mshr_ctl `HNF_PARAM
                     mshr_dn_dbid_tracetag_s1_q[entry] <= 1'b0;
                 else if(mshr_rsp_entry_vec_s0[entry] && mshr_get_dbid_s0)
                     mshr_dn_dbid_tracetag_s1_q[entry] <= li_mshr_rxrsp_tracetag_s0;
-                else if(mshr_can_retire_entry_sx1[entry])
+                else if(mshr_can_retire_entry_sx1[entry] | mshr_stash_pull_go_sx[entry])
                     mshr_dn_dbid_tracetag_s1_q[entry] <= 1'b0;
             end
 
@@ -2739,7 +2760,8 @@ module hnf_mshr_ctl `HNF_PARAM
                 else if(mshr_can_retire_entry_sx1[entry])
                     mshr_snpcnt_sx_q[entry] <= {`MSHR_SNPCNT_WIDTH{1'b0}};
                 else if(mshr_l3_entry_vec_sx7[entry] && l3_rd_busy_s2_q[entry])
-                    mshr_snpcnt_sx_q[entry] <= l3_snp_cnt;
+                    // Only a snoop round has responses to count; a read served by the L3 snoops no one.
+                    mshr_snpcnt_sx_q[entry] <= mshr_needsnp_sx7[entry] ? l3_snp_cnt : {`MSHR_SNPCNT_WIDTH{1'b0}};
                 else if(mshr_seq_s1_q[entry] && mshr_can_alloc_entry_s1_q[entry])
                     mshr_snpcnt_sx_q[entry] <= seq_snp_cnt;
                 else if(mshr_snpq_s1_q[entry] && mshr_can_alloc_entry_s1_q[entry])
@@ -2984,7 +3006,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_l3_memwr_sx7[entry]     = mshr_l3_entry_vec_sx7[entry] & ((l3_hit_d_sx7_q & (l3_opcode_sx7_q == chie_pkg::REQ_CLEANSHARED | l3_opcode_sx7_q == chie_pkg::REQ_CLEANINVALID | l3_opcode_sx7_q == chie_pkg::REQ_CLEANUNIQUE | (!l3_sfhit_sx7_q & l3_opcode_sx7_q == chie_pkg::REQ_READCLEAN))) |
                     ((l3_opcode_sx7_q == chie_pkg::REQ_WRITEUNIQUEPTL) & ~mshr_l3_alloc_s1_q[entry] & ~l3_sfhit_sx7_q & l3_rd_busy_s2_q[entry]) |
                     ((l3_opcode_sx7_q == chie_pkg::REQ_WRITEUNIQUEFULL) & mshr_wuf_seq[entry] & ~l3_sfhit_sx7_q & l3_rd_busy_s2_q[entry]) |
-                    mshr_l3_tagwb_sx7[entry]);
+                    mshr_l3_tagwb_sx7[entry]) & ~(mshr_needsnp_sx7[entry] & mshr_l3wb_round_s1[entry]);
             assign mshr_l3dat_rn_sx7[entry]     = mshr_l3_entry_vec_sx7[entry] & l3_hit_sx7_q & (l3_opcode_sx7_q == chie_pkg::REQ_READONCE | l3_opcode_sx7_q == chie_pkg::REQ_READONCECLEANINVALID | l3_opcode_sx7_q == chie_pkg::REQ_READONCEMAKEINVALID | l3_opcode_sx7_q == chie_pkg::REQ_READCLEAN | l3_opcode_sx7_q == chie_pkg::REQ_READNOTSHAREDDIRTY | l3_opcode_sx7_q == chie_pkg::REQ_READUNIQUE);
             // SS12.1 (p.12-372, MUST): a cache holding data without its tags reads both.
             assign mshr_l3_tagfetch_sx7[entry]  = (mshr_l3dat_rn_sx7[entry] |
@@ -3030,7 +3052,11 @@ module hnf_mshr_ctl `HNF_PARAM
             // has completed, rather than racing it under the same identifier.
             // SS4.11.2 (p.4-243): while a Snoop response is pending only RetryAck/ReadReceipt may go to the
             // line, and the Data Pull is completed as a ReadUnique (Table 7-2): it waits for the whole round.
+            // The last Snoop response may itself arm the write's memory access, so the registered snoop busy
+            // bit is waited for too: it falls as that access's own busy bit rises.
+            assign mshr_stash_pull_issued_sx[entry]  = mshr_stash_pull_issued_sx_q[entry];
             assign mshr_stash_pull_go_sx[entry]      = mshr_stash_pull_s1_q[entry] & ~mshr_snp_pending_sx[entry] &
+                   ~mshr_snp_busy_sx_q[entry] & ~mshr_tagfetch_pend_sx_q[entry] &
                    ~mshr_stash_pull_issued_sx_q[entry] &
                    ~mshr_mem_rd_busy_sx_q[entry] & ~mshr_mem_wr_busy_sx_q[entry] &
                    ~mshr_sn_data_busy_sx_q[entry] &
@@ -3072,7 +3098,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_mem_wr_busy_set_sx[entry]    = (mshr_alloc_memwr_s1[entry] & ~excl_fail_s1) ||
                    (mshr_cb_wr_mem_s1_q[entry] & mshr_dat_entry_vec_s1_q[entry]) ||
                    (mshr_l3_memwr_sx7[entry]) ||
-                   (mshr_snp_memwr_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry]) ||
+                   (mshr_snp_memwr_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])) ||
                    (mshr_wup_memwr_s1[entry]) || (mshr_wuf_memwr_s1[entry]) ||
                    (mshr_l3_evict_sx7[entry]);
             // Sec 4.5.1 (p.4-199) lets a Subordinate combine Comp with the DBID grant,
@@ -3088,7 +3114,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_mem_wr_rdy_set_sx[entry]     = (mshr_alloc_memwr_s1[entry] & txreq_mshr_bypass_lost_s1 & ~excl_fail_s1) ||
                    (mshr_cb_wr_mem_s1_q[entry] & mshr_dat_entry_vec_s1_q[entry]) ||
                    (mshr_l3_memwr_sx7[entry]) ||
-                   (mshr_snp_memwr_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry]) ||
+                   (mshr_snp_memwr_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])) ||
                    (mshr_wup_memwr_s1[entry]) || (mshr_wuf_memwr_s1[entry]) ||
                    (mshr_l3_evict_sx7[entry]) ||
                    (mshr_mem_wr_busy_sx_q[entry] & mshr_resent_s1_q[entry]);
@@ -3126,7 +3152,7 @@ module hnf_mshr_ctl `HNF_PARAM
             assign mshr_rn_data_busy_clr_sx[entry]   = (txdat_mshr_clr_dbf_busy_entry_vec_sx3[entry]);
             assign mshr_sn_data_busy_set_sx[entry]   = (mshr_alloc_datbuf_sn_s1[entry]) ||
                    (mshr_l3_memwr_sx7[entry]) ||
-                   (mshr_snp_memwr_s1[entry] & mshr_snpdat_entry_vec_s1_q[entry]) ||
+                   (mshr_snp_memwr_s1[entry] & (mshr_snpdat_entry_vec_s1_q[entry] | mshr_snprsp_entry_vec_s1_q[entry])) ||
                    (mshr_wup_memwr_s1[entry]) ||
                    (mshr_l3_evict_sx7[entry]) ||
                    (mshr_errwrdat_s1_q[entry] & mshr_can_alloc_entry_s1_q[entry]);
