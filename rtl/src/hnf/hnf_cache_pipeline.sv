@@ -1681,12 +1681,15 @@ module hnf_cache_pipeline `HNF_PARAM
     ///////////////////////////////////////////////////////////////////////////////
     // prepare snf_vec for biq hit
     //////////////////////////////////////////////////////////////////////////////
+    // Table 13-28 (SS13.10.31 p.13-433, MUST): a line queued for back-invalidation has no
+    // directory entry, so it "might be present at the Requester" too -- an Atomic with
+    // SnoopMe asserted keeps its Requester among the snoopees.
     generate
         for(gi=0;
                 gi<`RNF_NUM;
                 gi=gi+1)begin
             assign pipe_biq_hit_tgt_vec_sx5[gi]
-                   = ~pipe_sf_self_valid_mask_sx4_q[gi*2] & sysco_snp_gen_en[gi] & ~pipe_pull_sx4;
+                   = (~pipe_sf_self_valid_mask_sx4_q[gi*2] | pipe_snoopme_sx_q[SX4]) & sysco_snp_gen_en[gi] & ~pipe_pull_sx4;
         end
     endgenerate
     //=============================================================================
@@ -2089,7 +2092,8 @@ module hnf_cache_pipeline `HNF_PARAM
 
     //outputs cpl result to mshr
     // Table 15-1 (p.15-468, MUST): a line queued for back-invalidation is snooped at every
-    // other interface in Coherency Connect or Enabled. With none, no Snoop request may be
+    // other interface in Coherency Connect or Enabled, and at the Requester's own for an
+    // Atomic with SnoopMe asserted (Table 13-28). With none, no Snoop request may be
     // generated and there is none to wait on, so the request is served as the miss it is.
     assign biq_hit_snp = biq_hit & (|pipe_biq_hit_tgt_vec_sx5_q);
     assign pipe_biq_hit_cancel_brd_sx5 = pipe_tag_hit_sx5_q & ((pipe_opcode_sx_q[SX5]==chie_pkg::REQ_READONCE)||(pipe_opcode_sx_q[SX5]==chie_pkg::REQ_READNOTSHAREDDIRTY)||(pipe_opcode_sx_q[SX5]==chie_pkg::REQ_READCLEAN));
