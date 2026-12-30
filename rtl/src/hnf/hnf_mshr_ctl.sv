@@ -4820,8 +4820,10 @@ module hnf_mshr_ctl `HNF_PARAM
                                  mshr_txdat_rd_resperr_live_sx2;
         mshr_txdat_dbid_sx2    = {{(12-`MSHR_ENTRIES_WIDTH){1'b0}}, txdat_mshr_rd_idx_sx2};
         // Sec 2.10.6 (p.2-139, MUST): "The CCID field must match the value of
-        // Addr[5:4] of the original request."
-        mshr_txdat_ccid_sx2    = mshr_addr_s1_q[txdat_mshr_rd_idx_sx2][5:4];
+        // Addr[5:4] of the original request." For the write of an evicted line that
+        // is the Home's own request, whose address is the start of the line.
+        mshr_txdat_ccid_sx2    = (~txdat_mshr_rd_to_rn_sx2 & mshr_evict_pending_sx_q[txdat_mshr_rd_idx_sx2]) ? 2'b00 :
+                                 mshr_addr_s1_q[txdat_mshr_rd_idx_sx2][5:4];
         // Sec 11.5.1 (p.11-368, MUST): each packet also reflects the received packet it
         // answers -- write data the Subordinate's DBIDResp, a Data Pull's read data the
         // Snoop response that asked for it. The request's own bit is kept.
