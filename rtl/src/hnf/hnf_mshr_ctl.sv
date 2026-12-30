@@ -3740,7 +3740,12 @@ module hnf_mshr_ctl `HNF_PARAM
                                                   (mshr_mem_wr_rdy_sx_q[entry] & ~mshr_dn_rd_sent_sx[entry]) | mshr_mem_cmo_rdy_sx_q[entry];
             // A fill waits for the entry's lookup: a pass in flight behind a lookup that
             // replays reaches SX7 while read-busy is set and is taken for the lookup.
-            assign mshr_pipeline_rdy_sx[entry]  = l3_rd_rdy_s2_q[entry] | (l3_fill_rdy_s2_q[entry] & ~l3_rd_busy_s2_q[entry]);
+            // SS4.11.2 (p.4-243), SS5.6.4: a fill that evicts a Dirty line hands the entry's address over to that line, and a later
+            // request to the entry's own line is no longer held back. The fill goes once the entry's snoops, its response, its read
+            // data and its CompAck are done.
+            assign mshr_pipeline_rdy_sx[entry]  = l3_rd_rdy_s2_q[entry] |
+                                                  (l3_fill_rdy_s2_q[entry] & ~l3_rd_busy_s2_q[entry] & ~mshr_snp_busy_sx_q[entry] &
+                                                   ~mshr_rsp_busy_wr_sx[entry] & ~mshr_rn_data_busy_sx_q[entry] & ~mshr_compack_busy_sx_q[entry]);
             assign mshr_txrsp_rdy_sx[entry]     = mshr_comp_rdy_s2_q[entry] | mshr_dbid_rdy_s2_q[entry] | mshr_rd_receipt_rdy_s2_q[entry] | mshr_cw_rdy_sx_q[entry] | mshr_tagmatch_rdy_sx_q[entry] |
                                                   mshr_sd_comp_rdy_sx_q[entry] | mshr_ps_half_rdy_sx_q[entry];
             assign mshr_txrsp_won_entry_sx[entry] = mshr_txrsp_entry_vec_sx1[entry] & txrsp_mshr_won_sx1;
