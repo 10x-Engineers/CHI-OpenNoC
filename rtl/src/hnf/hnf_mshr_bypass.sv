@@ -34,7 +34,6 @@ module hnf_mshr_bypass `HNF_PARAM
     input  wire [chie_pkg::REQ_ADDR_WIDTH-1:0] li_mshr_rxreq_addr_s0,
     input  wire                                li_mshr_rxreq_ns_s0,
     input  chie_pkg::order_e                   li_mshr_rxreq_order_s0,
-    input  wire [3:0]                          li_mshr_rxreq_pcrdtype_s0,
     input  chie_pkg::memattr_s                 li_mshr_rxreq_memattr_s0,
     input  wire [1:0]                          li_mshr_rxreq_tagop_s0,
     input  wire [7:0]                          li_mshr_rxreq_lpid_s0,
@@ -124,7 +123,6 @@ module hnf_mshr_bypass `HNF_PARAM
     chie_pkg::order_e                    li_mshr_rxreq_order_s1_q;
     logic                                li_mshr_rxreq_expcompack_s1_q;
     logic                                li_mshr_rxreq_ns_s1_q;
-    logic [3:0]                          li_mshr_rxreq_pcrdtype_s1_q;
     chie_pkg::memattr_s                  li_mshr_rxreq_memattr_s1_q;
     logic                                li_mshr_rxreq_excl_s1_q;
     logic                                li_mshr_rxreq_tracetag_s1_q;
@@ -250,13 +248,6 @@ module hnf_mshr_bypass `HNF_PARAM
             li_mshr_rxreq_ns_s1_q <= 'd0;
         else
             li_mshr_rxreq_ns_s1_q <= li_mshr_rxreq_ns_s0;
-    end
-
-    always_ff @(posedge clk or posedge rst)begin :pass_pcrdtype
-        if(rst)
-            li_mshr_rxreq_pcrdtype_s1_q <= 'd0;
-        else
-            li_mshr_rxreq_pcrdtype_s1_q <= li_mshr_rxreq_pcrdtype_s0;
     end
 
     always_ff @(posedge clk or posedge rst)begin :pass_memattr
@@ -461,7 +452,8 @@ module hnf_mshr_bypass `HNF_PARAM
     // Table 2-6 (SS2.3.1 p.2-48): a DMT read without CompAck obtains Request Accepted from
     // the SN; a ReadNoSnpSep always does, as the CompAck may precede the SN's acceptance.
     assign mshr_txreq_bypass_order_s1       = (tx_rdnosnp_s1_q&&do_dmt_s1_q&&(do_sep_s1_q||(li_mshr_rxreq_expcompack_s1_q == 0))) ? chie_pkg::ORDER_RSVD : chie_pkg::ORDER_NONE;
-    assign mshr_txreq_bypass_pcrdtype_s1    = li_mshr_rxreq_pcrdtype_s1_q;
+    // SS2.11 (MUST): a request sent with AllowRetry asserted carries PCrdType 0. The Requester's own credit type stays here.
+    assign mshr_txreq_bypass_pcrdtype_s1    = 4'd0;
     assign mshr_txreq_bypass_memattr_s1     = li_mshr_rxreq_memattr_s1_q;
     assign mshr_txreq_bypass_dodwt_s1       = tx_rdnosnp_s1_q?1'd0:(tx_wrnosnpful_s1?do_dwt_wrnosnpfull_s1_q:(tx_wrnosnpptl_s1?do_dwt_wrnosnpptl_s1_q:1'd0));
     assign mshr_txreq_bypass_tracetag_s1    = li_mshr_rxreq_tracetag_s1_q;
