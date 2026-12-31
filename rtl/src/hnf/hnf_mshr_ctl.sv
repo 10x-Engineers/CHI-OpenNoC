@@ -3592,7 +3592,10 @@ module hnf_mshr_ctl `HNF_PARAM
                     mshr_stash_pull_pend_sx_q[entry] <= 1'b0;
                 else if(mshr_can_retire_entry_sx1[entry])
                     mshr_stash_pull_pend_sx_q[entry] <= 1'b0;
-                else if(mshr_stash_pull_go_sx[entry])
+                // A replayed pass is presented again, and a replayed Data Pull is still the
+                // stash target's read (SS7.1.1, Table 7-2), so it is marked again.
+                else if(mshr_stash_pull_go_sx[entry] |
+                        (mshr_l3_replay_sx7[entry] & l3_rd_busy_s2_q[entry] & mshr_stash_pull_issued_sx_q[entry]))
                     mshr_stash_pull_pend_sx_q[entry] <= 1'b1;
                 else if(mshr_l3_entry_vec_sx1[entry])
                     mshr_stash_pull_pend_sx_q[entry] <= 1'b0;
