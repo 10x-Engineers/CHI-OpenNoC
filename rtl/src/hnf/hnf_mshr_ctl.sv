@@ -3740,7 +3740,12 @@ module hnf_mshr_ctl `HNF_PARAM
                                                   (mshr_mem_wr_rdy_sx_q[entry] & ~mshr_dn_rd_sent_sx[entry]) | mshr_mem_cmo_rdy_sx_q[entry];
             // A fill waits for the entry's lookup: a pass in flight behind a lookup that
             // replays reaches SX7 while read-busy is set and is taken for the lookup.
-            assign mshr_pipeline_rdy_sx[entry]  = l3_rd_rdy_s2_q[entry] | (l3_fill_rdy_s2_q[entry] & ~l3_rd_busy_s2_q[entry]);
+            // SS4.11.2 (p.4-243), SS5.6.4: a fill that evicts a Dirty line hands the entry's address over to that line, and a later
+            // request to the entry's own line is no longer held back. The fill goes once the entry's snoops, its response, its read
+            // data and its CompAck are done.
+            assign mshr_pipeline_rdy_sx[entry]  = l3_rd_rdy_s2_q[entry] |
+                                                  (l3_fill_rdy_s2_q[entry] & ~l3_rd_busy_s2_q[entry] & ~mshr_snp_busy_sx_q[entry] &
+                                                   ~mshr_rsp_busy_wr_sx[entry] & ~mshr_rn_data_busy_sx_q[entry] & ~mshr_compack_busy_sx_q[entry]);
             assign mshr_txrsp_rdy_sx[entry]     = mshr_comp_rdy_s2_q[entry] | mshr_dbid_rdy_s2_q[entry] | mshr_rd_receipt_rdy_s2_q[entry] | mshr_cw_rdy_sx_q[entry] | mshr_tagmatch_rdy_sx_q[entry] |
                                                   mshr_sd_comp_rdy_sx_q[entry] | mshr_ps_half_rdy_sx_q[entry];
             assign mshr_txrsp_won_entry_sx[entry] = mshr_txrsp_entry_vec_sx1[entry] & txrsp_mshr_won_sx1;
@@ -4815,8 +4820,10 @@ module hnf_mshr_ctl `HNF_PARAM
                                  mshr_txdat_rd_resperr_live_sx2;
         mshr_txdat_dbid_sx2    = {{(12-`MSHR_ENTRIES_WIDTH){1'b0}}, txdat_mshr_rd_idx_sx2};
         // Sec 2.10.6 (p.2-139, MUST): "The CCID field must match the value of
-        // Addr[5:4] of the original request."
-        mshr_txdat_ccid_sx2    = mshr_addr_s1_q[txdat_mshr_rd_idx_sx2][5:4];
+        // Addr[5:4] of the original request." For the write of an evicted line that
+        // is the Home's own request, whose address is the start of the line.
+        mshr_txdat_ccid_sx2    = (~txdat_mshr_rd_to_rn_sx2 & mshr_evict_pending_sx_q[txdat_mshr_rd_idx_sx2]) ? 2'b00 :
+                                 mshr_addr_s1_q[txdat_mshr_rd_idx_sx2][5:4];
         // Sec 11.5.1 (p.11-368, MUST): each packet also reflects the received packet it
         // answers -- write data the Subordinate's DBIDResp, a Data Pull's read data the
         // Snoop response that asked for it. The request's own bit is kept.

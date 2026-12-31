@@ -384,7 +384,6 @@ module hnf_mshr `HNF_PARAM
                         .li_mshr_rxreq_addr_s0                           (li_mshr_rxreq_addr_s0                ),
                         .li_mshr_rxreq_ns_s0                             (li_mshr_rxreq_ns_s0                  ),
                         .li_mshr_rxreq_order_s0                          (li_mshr_rxreq_order_s0               ),
-                        .li_mshr_rxreq_pcrdtype_s0                       (li_mshr_rxreq_pcrdtype_s0            ),
                         .li_mshr_rxreq_memattr_s0                        (li_mshr_rxreq_memattr_s0             ),
                         .li_mshr_rxreq_tagop_s0                          (li_mshr_rxreq_tagop_s0               ),
                         .li_mshr_rxreq_lpid_s0                           (li_mshr_rxreq_lpid_s0                ),
