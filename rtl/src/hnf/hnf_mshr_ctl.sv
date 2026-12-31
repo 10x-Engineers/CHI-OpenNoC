@@ -3055,8 +3055,10 @@ module hnf_mshr_ctl `HNF_PARAM
             // The last Snoop response may itself arm the write's memory access, so the registered snoop busy
             // bit is waited for too: it falls as that access's own busy bit rises.
             assign mshr_stash_pull_issued_sx[entry]  = mshr_stash_pull_issued_sx_q[entry];
+            // SS2.8.5 (p.2-122, MUST): an ordered write is not visible to other observers until its CompAck,
+            // and the Stash target is one, so the pull also waits for the CompAck the write owes.
             assign mshr_stash_pull_go_sx[entry]      = mshr_stash_pull_s1_q[entry] & ~mshr_snp_pending_sx[entry] &
-                   ~mshr_snp_busy_sx_q[entry] & ~mshr_tagfetch_pend_sx_q[entry] &
+                   ~mshr_snp_busy_sx_q[entry] & ~mshr_tagfetch_pend_sx_q[entry] & ~mshr_compack_busy_sx_q[entry] &
                    ~mshr_stash_pull_issued_sx_q[entry] &
                    ~mshr_mem_rd_busy_sx_q[entry] & ~mshr_mem_wr_busy_sx_q[entry] &
                    ~mshr_sn_data_busy_sx_q[entry] &
